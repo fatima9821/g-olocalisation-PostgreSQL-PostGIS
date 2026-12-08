@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restos de Paris</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#fbfaf7; --ink:#1d2b2a; --muted:#66736f; --accent:#1f6f5c; --line:#dcdad2; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Trebuchet MS", system-ui, sans-serif; color:var(--ink);
+         display:grid; grid-template-columns: 320px 1fr; height:100vh; }
+  aside { padding:20px; background:var(--bg); border-right:1px solid var(--line); overflow:auto; }
+  h1 { font-family: Georgia, serif; font-size:1.5rem; margin:0 0 4px; }
+  p.sub { margin:0 0 18px; color:var(--muted); font-size:.9rem; }
+  label { display:block; font-size:.85rem; margin:14px 0 4px; color:var(--muted); }
+  input, select { width:100%; padding:8px; border:1px solid var(--line); border-radius:4px;
+                  font:inherit; background:#fff; }
+  input[type=range] { padding:0; }
+  button { margin-top:16px; width:100%; padding:10px; border:0; border-radius:4px;
+           background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #count { margin:18px 0 8px; font-weight:bold; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { padding:8px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+  li small { color:var(--muted); display:block; }
+  #map { height:100%; }
+  @media (max-width:700px){ body{grid-template-columns:1fr; grid-template-rows:auto 60vh;} aside{border-right:0;} }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Restos de Paris</h1>
+  <p class="sub">Cliquez sur la carte pour choisir un point, puis ajustez le rayon.</p>
+
+  <label for="rayon">Rayon : <b id="rayonVal">500</b> m</label>
+  <input id="rayon" type="range" min="100" max="3000" step="100" value="500">
+
+  <label for="cuisine">Type de cuisine</label>
+  <select id="cuisine"><option value="">Toutes</option></select>
+
+  <label for="q">Recherche texte</label>
+  <input id="q" placeholder="ex : pizza, végétarien">
+
+  <button id="go">Chercher</button>
+  <div id="count"></div>
+  <ul id="liste"></ul>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const API = "http://localhost:5000/api";
+let centre = { lat: 48.8530, lon: 2.3499 };
+
+const map = L.map("map").setView([centre.lat, centre.lon], 15);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "© OpenStreetMap contributors"
+}).addTo(map);
+
+const cercle = L.circle([centre.lat, centre.lon], { radius: 500, color: "#1f6f5c", fillOpacity: .08 }).addTo(map);
+const couche = L.layerGroup().addTo(map);
+
+const $ = id => document.getElementById(id);
+$("rayon").oninput = () => $("rayonVal").textContent = $("rayon").value;
+
+map.on("click", e => { centre = { lat: e.latlng.lat, lon: e.latlng.lng }; chercher(); });
+$("go").onclick = chercher;
+
+async function chargerCuisines() {
+  const res = await fetch(API + "/cuisines");
+  (await res.json()).forEach(c => {
+    const o = document.createElement("option");
+    o.value = c.cuisine; o.textContent = `${c.cuisine} (${c.nb})`;
+    $("cuisine").appendChild(o);
+  });
+}
+
+async function chercher() {
+  const rayon = $("rayon").value;
+  const params = new URLSearchParams({
+    lat: centre.lat, lon: centre.lon, rayon,
+    cuisine: $("cuisine").value, q: $("q").value
+  });
+  const res = await fetch(`${API}/restaurants?${params}`);
+  const data = await res.json();
+
+  cercle.setLatLng([centre.lat, centre.lon]).setRadius(+rayon);
+  couche.clearLayers();
+  $("liste").innerHTML = "";
+  $("count").textContent = `${data.features.length} restaurant(s) trouvé(s)`;
+
+  data.features.forEach(f => {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    L.circleMarker([lat, lon], { radius: 6, color: "#1f6f5c", fillColor: "#e0a030", fillOpacity: .9 })
+      .bindPopup(`<b>${p.nom}</b><br>${p.cuisine || "cuisine non précisée"}<br>${p.adresse || ""}`)
+      .addTo(couche);
+    const li = document.createElement("li");
+    li.innerHTML = `${p.nom}<small>${p.cuisine || "cuisine non précisée"} · ${p.distance_m} m</small>`;
+    $("liste").appendChild(li);
+  });
+}
+
+chargerCuisines().then(chercher);
+</script>
+</body>
+</html>
